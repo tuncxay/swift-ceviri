@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Swift Çeviri</string>
+    <string name="accessibility_desc">Swift Çeviri, baloncuğu üzerine sürüklediğiniz mesajı okumak ve çevrilen yanıtınızı mesaj kutusuna yazmak için Erişilebilirlik Hizmetini kullanır.</string>
+</resources>
