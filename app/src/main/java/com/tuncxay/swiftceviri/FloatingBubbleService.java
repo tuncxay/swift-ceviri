@@ -12,16 +12,22 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 public class FloatingBubbleService extends Service {
+    public static FloatingBubbleService instance;
     private WindowManager wm;
     private TextView bubbleView;
     private LinearLayout popupCard;
+    private TextView headerText;
     private TextView popupText;
+    private Button autoToggleBtn;
+    private Button langCycleBtn;
     private WindowManager.LayoutParams bubbleParams;
-    private WindowManager.LayoutParams popupParams;
+    private final String[] quickLangs = {"fi", "en", "de", "ru", "ar", "es", "fr", "ja", "ko"};
+    private int langIdx = 0;
 
     @Override
     public IBinder onBind(Intent intent) { return null; }
@@ -29,6 +35,7 @@ public class FloatingBubbleService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        instance = this;
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
 
         int layoutFlag = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
@@ -63,25 +70,104 @@ public class FloatingBubbleService extends Service {
         popupCard.setBackground(cardBg);
         popupCard.setVisibility(View.GONE);
 
+        headerText = new TextView(this);
+        headerText.setText("Sohbet: Genel Mod");
+        headerText.setTextColor(Color.parseColor("#58A6FF"));
+        headerText.setTextSize(12f);
+        popupCard.addView(headerText);
+
         popupText = new TextView(this);
+        popupText.setText("Baloncugu mesajin uzerine surukleyin.");
         popupText.setTextColor(Color.WHITE);
         popupText.setTextSize(14f);
+        popupText.setPadding(0, 12, 0, 20);
         popupCard.addView(popupText);
-        popupCard.setOnClickListener(v -> popupCard.setVisibility(View.GONE));
 
-        popupParams = new WindowManager.LayoutParams(
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.HORIZONTAL);
+
+        langCycleBtn = new Button(this);
+        langCycleBtn.setText("Dil: FI");
+        langCycleBtn.setTextColor(Color.WHITE);
+        langCycleBtn.setBackgroundColor(Color.parseColor("#21262D"));
+        langCycleBtn.setOnClickListener(v -> cycleContactLang());
+        controls.addView(langCycleBtn);
+
+        autoToggleBtn = new Button(this);
+        autoToggleBtn.setText("Oto: KAPALI");
+        autoToggleBtn.setTextColor(Color.WHITE);
+        autoToggleBtn.setBackgroundColor(Color.parseColor("#238636"));
+        autoToggleBtn.setOnClickListener(v -> toggleContactAuto());
+        controls.addView(autoToggleBtn);
+
+        Button closeBtn = new Button(this);
+        closeBtn.setText("✕");
+        closeBtn.setTextColor(Color.WHITE);
+        closeBtn.setBackgroundColor(Color.parseColor("#DA3633"));
+        closeBtn.setOnClickListener(v -> popupCard.setVisibility(View.GONE));
+        controls.addView(closeBtn);
+
+        popupCard.addView(controls);
+
+        WindowManager.LayoutParams popupParams = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 layoutFlag,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT);
         popupParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        popupParams.y = 180;
+        popupParams.y = 160;
 
         wm.addView(bubbleView, bubbleParams);
         wm.addView(popupCard, popupParams);
-
         setupDragAndDrop();
+    }
+
+    private void cycleContactLang() {
+        langIdx = (langIdx + 1) % quickLangs.length;
+        String chosen = quickLangs[langIdx];
+        langCycleBtn.setText("Dil: " + chosen.toUpperCase());
+        ChatAccessibilityService acc = ChatAccessibilityService.instance;
+        String contact = (acc != null) ? acc.detectActiveContactName() : null;
+        if (contact != null) {
+            boolean auto = ContactLangStore.isAutoMode(this, contact);
+            ContactLangStore.setContactConfig(this, contact, chosen, auto);
+            headerText.setText("Kisi: " + contact + " (" + chosen.toUpperCase() + ")");
+        }
+    }
+
+    private void toggleContactAuto() {
+        ChatAccessibilityService acc = ChatAccessibilityService.instance;
+        String contact = (acc != null) ? acc.detectActiveContactName() : null;
+        if (contact == null) {
+            popupText.setText("Aktif sohbet kisisi algilanamadi.");
+            return;
+        }
+        boolean next = !ContactLangStore.isAutoMode(this, contact);
+        String lang = ContactLangStore.getContactLang(this, contact, quickLangs[langIdx]);
+        ContactLangStore.setContactConfig(this, contact, lang, next);
+        autoToggleBtn.setText(next ? "Oto: ACIK" : "Oto: KAPALI");
+        headerText.setText("Kisi: " + contact + " (" + lang.toUpperCase() + ")");
+        if (next) {
+            String msg = acc.findLatestChatMessage();
+            if (msg != null) triggerAutoChatTranslate(contact, msg);
+        }
+    }
+
+    public void triggerAutoChatTranslate(String contact, String message) {
+        SharedPreferences prefs = getSharedPreferences("swift_prefs", MODE_PRIVATE);
+        String myLang = prefs.getString("my_lang", "tr");
+        String contactLang = ContactLangStore.getContactLang(this, contact, "en");
+        headerText.setText("Oto Sohbet: " + contact + " [" + contactLang.toUpperCase() + "]");
+        TranslatorEngine.translate(message, contactLang, myLang, new TranslatorEngine.Callback() {
+            @Override
+            public void onSuccess(String translatedText, String detectedLang) {
+                popupText.setText(translatedText);
+                popupCard.setVisibility(View.VISIBLE);
+            }
+            @Override
+            public void onError(String error) { }
+        });
     }
 
     private void setupDragAndDrop() {
@@ -94,28 +180,23 @@ public class FloatingBubbleService extends Service {
             public boolean onTouch(View v, MotionEvent event) {
                 switch (event.getAction()) {
                     case MotionEvent.ACTION_DOWN:
-                        initX = bubbleParams.x;
-                        initY = bubbleParams.y;
-                        touchX = event.getRawX();
-                        touchY = event.getRawY();
+                        initX = bubbleParams.x; initY = bubbleParams.y;
+                        touchX = event.getRawX(); touchY = event.getRawY();
                         moved = false;
                         return true;
-
                     case MotionEvent.ACTION_MOVE:
                         int dx = (int) (event.getRawX() - touchX);
                         int dy = (int) (event.getRawY() - touchY);
                         if (Math.abs(dx) > 10 || Math.abs(dy) > 10) moved = true;
-                        bubbleParams.x = initX + dx;
-                        bubbleParams.y = initY + dy;
+                        bubbleParams.x = initX + dx; bubbleParams.y = initY + dy;
                         wm.updateViewLayout(bubbleView, bubbleParams);
                         return true;
-
                     case MotionEvent.ACTION_UP:
                         if (moved) {
                             handleDropAt((int) event.getRawX(), (int) event.getRawY());
                         } else {
-                            popupCard.setVisibility(
-                                popupCard.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+                            refreshHeaderForActiveChat();
+                            popupCard.setVisibility(popupCard.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
                         }
                         return true;
                 }
@@ -124,55 +205,66 @@ public class FloatingBubbleService extends Service {
         });
     }
 
+    private void refreshHeaderForActiveChat() {
+        ChatAccessibilityService acc = ChatAccessibilityService.instance;
+        if (acc == null) return;
+        String contact = acc.detectActiveContactName();
+        if (contact != null) {
+            String lang = ContactLangStore.getContactLang(this, contact, quickLangs[langIdx]);
+            boolean auto = ContactLangStore.isAutoMode(this, contact);
+            headerText.setText("Kisi: " + contact + " (" + lang.toUpperCase() + ")");
+            langCycleBtn.setText("Dil: " + lang.toUpperCase());
+            autoToggleBtn.setText(auto ? "Oto: ACIK" : "Oto: KAPALI");
+        }
+    }
+
     private void handleDropAt(int x, int y) {
         ChatAccessibilityService acc = ChatAccessibilityService.instance;
         if (acc == null) {
-            showResult("Erisilebilirlik izni kapali. Ayarlardan Swift Ceviri'yi acin.");
+            popupText.setText("Erisilebilirlik izni kapali.");
+            popupCard.setVisibility(View.VISIBLE);
             return;
         }
         String found = acc.findTextAt(x, y);
         if (found == null) {
-            showResult("Bu noktada okunabilir metin bulunamadi.");
+            popupText.setText("Bu noktada metin bulunamadi.");
+            popupCard.setVisibility(View.VISIBLE);
             return;
         }
         SharedPreferences prefs = getSharedPreferences("swift_prefs", MODE_PRIVATE);
         String myLang = prefs.getString("my_lang", "tr");
-        String replyLang = prefs.getString("reply_lang", "en");
+        String contact = acc.detectActiveContactName();
+        String targetReplyLang = ContactLangStore.getContactLang(this, contact, prefs.getString("reply_lang", "fi"));
 
-        showResult("Cevriliyor: " + found);
+        popupText.setText("Cevriliyor...");
+        popupCard.setVisibility(View.VISIBLE);
 
-        // Eger metin bir yazma kutusundaysa karsi tarafin diline cevirip kutuya yaz
         if (acc.replaceInputBoxText(x, y, found)) {
-            TranslatorEngine.translate(found, myLang, replyLang, new TranslatorEngine.Callback() {
+            TranslatorEngine.translate(found, myLang, targetReplyLang, new TranslatorEngine.Callback() {
                 @Override
                 public void onSuccess(String translatedText, String detectedLang) {
                     acc.replaceInputBoxText(x, y, translatedText);
-                    showResult("Yanit hazir (" + replyLang.toUpperCase() + "):\n" + translatedText);
+                    popupText.setText("Yanit (" + targetReplyLang.toUpperCase() + "):\n" + translatedText);
                 }
                 @Override
-                public void onError(String error) { showResult(error); }
+                public void onError(String error) { popupText.setText(error); }
             });
         } else {
-            // Gelen mesaji kendi dilimize cevir
             TranslatorEngine.autoTranslateToTarget(found, myLang, new TranslatorEngine.Callback() {
                 @Override
                 public void onSuccess(String translatedText, String detectedLang) {
-                    showResult("[" + detectedLang.toUpperCase() + " -> " + myLang.toUpperCase() + "]\n" + translatedText);
+                    popupText.setText("[" + detectedLang.toUpperCase() + " -> " + myLang.toUpperCase() + "]\n" + translatedText);
                 }
                 @Override
-                public void onError(String error) { showResult(error); }
+                public void onError(String error) { popupText.setText(error); }
             });
         }
-    }
-
-    private void showResult(String msg) {
-        popupText.setText(msg);
-        popupCard.setVisibility(View.VISIBLE);
     }
 
     @Override
     public void onDestroy() {
         super.onDestroy();
+        instance = null;
         if (bubbleView != null) wm.removeView(bubbleView);
         if (popupCard != null) wm.removeView(popupCard);
     }
