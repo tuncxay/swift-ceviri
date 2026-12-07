@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.Image;
@@ -40,8 +41,8 @@ public class ScreenCaptureService extends Service {
         Notification.Builder nb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(this, "swift_ocr_channel")
                 : new Notification.Builder(this);
-        Notification notification = nb.setContentTitle("Swift Çeviri OCR")
-                .setContentText("Ekran ve Oyun Çevirisi Hazır")
+        Notification notification = nb.setContentTitle("Swift Çeviri OCR & Altyazı")
+                .setContentText("Canlı Ekran ve Video Altyazı Çevirisi Aktif")
                 .setSmallIcon(android.R.drawable.ic_menu_camera)
                 .build();
         startForeground(101, notification);
@@ -73,15 +74,15 @@ public class ScreenCaptureService extends Service {
                 imageReader.getSurface(), null, null);
     }
 
-    public void captureAndTranslate(int cropX, int cropY, boolean fullScreen, String scriptHint, String targetLang, OcrEngine.OcrCallback cb) {
+    public void captureRegion(Rect region, boolean fullScreen, String scriptHint, OcrEngine.OcrCallback cb) {
         if (imageReader == null) {
-            cb.onError("Ekran yakalama izni verilmedi. Ana ekrandan 'Ekran/Oyun OCR İzni' butonuna basin.");
+            cb.onError("Ekran yakalama izni kapalı. Ana ekrandan 'Ekran & Oyun OCR' iznini açın.");
             return;
         }
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
             Image image = imageReader.acquireLatestImage();
             if (image == null) {
-                cb.onError("Ekran karesi yakalanamadi, tekrar deneyin.");
+                cb.onError("Kare yakalanamadı.");
                 return;
             }
             Image.Plane[] planes = image.getPlanes();
@@ -94,18 +95,18 @@ public class ScreenCaptureService extends Service {
             fullBitmap.copyPixelsFromBuffer(buffer);
             image.close();
 
-            Bitmap resultBmp;
-            if (fullScreen || cropX < 0) {
-                resultBmp = Bitmap.createBitmap(fullBitmap, 0, 0, width, height);
+            Bitmap cropped;
+            if (fullScreen || region == null) {
+                cropped = Bitmap.createBitmap(fullBitmap, 0, 0, width, height);
             } else {
-                int boxW = Math.min(width, 700);
-                int boxH = Math.min(height, 360);
-                int left = Math.max(0, Math.min(width - boxW, cropX - boxW / 2));
-                int top = Math.max(0, Math.min(height - boxH, cropY - boxH / 2));
-                resultBmp = Bitmap.createBitmap(fullBitmap, left, top, boxW, boxH);
+                int l = Math.max(0, Math.min(width - 40, region.left));
+                int t = Math.max(0, Math.min(height - 40, region.top));
+                int w = Math.max(40, Math.min(width - l, region.width()));
+                int h = Math.max(40, Math.min(height - t, region.height()));
+                cropped = Bitmap.createBitmap(fullBitmap, l, t, w, h);
             }
-            OcrEngine.recognizeBitmap(resultBmp, scriptHint, cb);
-        }, 120);
+            OcrEngine.recognizeBitmap(cropped, scriptHint, cb);
+        }, 90);
     }
 
     private void createNotificationChannel() {

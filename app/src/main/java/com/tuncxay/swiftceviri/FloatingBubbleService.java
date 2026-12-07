@@ -283,8 +283,7 @@ public class FloatingBubbleService extends Service {
                         initX = bubbleParams.x; initY = bubbleParams.y;
                         touchX = event.getRawX(); touchY = event.getRawY();
                         moved = false;
-                        bubbleView.setScaleX(1.12f);
-                        bubbleView.setScaleY(1.12f);
+                        bubbleView.setScaleX(1.12f); bubbleView.setScaleY(1.12f);
                         return true;
                     case MotionEvent.ACTION_MOVE:
                         int dx = (int) (event.getRawX() - touchX);
@@ -294,8 +293,7 @@ public class FloatingBubbleService extends Service {
                         wm.updateViewLayout(bubbleView, bubbleParams);
                         return true;
                     case MotionEvent.ACTION_UP:
-                        bubbleView.setScaleX(1.0f);
-                        bubbleView.setScaleY(1.0f);
+                        bubbleView.setScaleX(1.0f); bubbleView.setScaleY(1.0f);
                         if (moved) {
                             int dropX = (int) event.getRawX();
                             int dropY = (int) event.getRawY();
@@ -321,10 +319,9 @@ public class FloatingBubbleService extends Service {
             boolean auto = ContactLangStore.isAutoMode(this, contact);
             headerText.setText("Kişi: " + contact + " (" + lang.toUpperCase() + ")");
             langCycleBtn.setText("DİL: " + lang.toUpperCase());
-            autoToggleBtn.setText(auto ? "OTO: AÇIK" : "OTO: KAPALI");
+            autoToggleBtn.setText(auto ? "OTO SOHBET: AÇIK" : "OTO SOHBET: KAPALI");
         }
     }
-
     private void handleDropAt(int x, int y) {
         ChatAccessibilityService acc = ChatAccessibilityService.instance;
         ChatAccessibilityService.TextNodeHit hit = (acc != null) ? acc.findHitAt(x, y) : null;
@@ -337,7 +334,6 @@ public class FloatingBubbleService extends Service {
         String contact = acc.detectActiveContactName();
         String targetReplyLang = ContactLangStore.getContactLang(this, contact, prefs.getString("reply_lang", "fi"));
 
-        // Yanıt yazma kutusuna bırakıldıysa doğrudan karşı dilde kutuya yazar
         if (acc.replaceInputBoxText(x, y, hit.text)) {
             TranslatorEngine.translate(hit.text, myLang, targetReplyLang, new TranslatorEngine.Callback() {
                 @Override
@@ -349,7 +345,6 @@ public class FloatingBubbleService extends Service {
                 public void onError(String error) { }
             });
         } else {
-            // Mesaj balonuna bırakıldıysa ayrı pencere açmadan doğrudan o mesaj balonunun üzerine yerleştirir
             popupCard.setVisibility(View.GONE);
             TranslatorEngine.autoTranslateToTarget(hit.text, myLang, new TranslatorEngine.Callback() {
                 @Override
@@ -369,17 +364,20 @@ public class FloatingBubbleService extends Service {
     private void runOcrAt(int x, int y, boolean fullScreen) {
         ScreenCaptureService cap = ScreenCaptureService.instance;
         if (cap == null) {
-            popupText.setText("Metin bulunamadı. Görsel/Oyun okumak için ana ekrandan 'Ekran & Oyun OCR' iznini açın.");
+            popupText.setText("Kopyalanamayan görsel/video yazısı için ana ekrandan '3. İzin: Ekran & Oyun OCR' açın.");
             popupCard.setVisibility(View.VISIBLE);
             return;
         }
         SharedPreferences prefs = getSharedPreferences("swift_prefs", MODE_PRIVATE);
         String myLang = prefs.getString("my_lang", "tr");
         String hint = quickLangs[langIdx];
-        popupText.setText(fullScreen ? "Tüm ekran taranıyor (OCR)..." : "Bölge taranıyor (OCR)...");
-        popupCard.setVisibility(View.VISIBLE);
+        if (fullScreen) {
+            popupText.setText("Tüm ekran taranıyor (OCR)...");
+            popupCard.setVisibility(View.VISIBLE);
+        }
 
-        cap.captureAndTranslate(x, y, fullScreen, hint, myLang, new OcrEngine.OcrCallback() {
+        Rect region = fullScreen ? null : new Rect(x - 320, y - 140, x + 320, y + 140);
+        cap.captureRegion(region, fullScreen, hint, new OcrEngine.OcrCallback() {
             @Override
             public void onTextFound(String text) {
                 TranslatorEngine.autoTranslateToTarget(text, myLang, new TranslatorEngine.Callback() {
@@ -388,7 +386,7 @@ public class FloatingBubbleService extends Service {
                         lastResultText = translatedText;
                         if (!fullScreen && x > 0 && y > 0) {
                             popupCard.setVisibility(View.GONE);
-                            inlineManager.showInlineAt(new Rect(x - 160, y - 50, x + 160, y + 50), text, translatedText);
+                            inlineManager.showInlineAt(new Rect(x - 200, y - 45, x + 200, y + 45), text, translatedText);
                         } else {
                             headerText.setText("OCR • " + detectedLang.toUpperCase() + " → " + myLang.toUpperCase());
                             popupText.setText(translatedText);
@@ -399,7 +397,10 @@ public class FloatingBubbleService extends Service {
                 });
             }
             @Override
-            public void onError(String error) { popupText.setText(error); }
+            public void onError(String error) {
+                popupText.setText(error);
+                popupCard.setVisibility(View.VISIBLE);
+            }
         });
     }
 
@@ -407,9 +408,11 @@ public class FloatingBubbleService extends Service {
     public void onDestroy() {
         super.onDestroy();
         instance = null;
+        stopLiveSubtitleBox();
         clearInlineOverlays();
         if (tts != null) { tts.stop(); tts.shutdown(); }
         if (bubbleView != null) wm.removeView(bubbleView);
         if (popupCard != null) wm.removeView(popupCard);
+        if (subtitleBox != null) wm.removeView(subtitleBox);
     }
 }

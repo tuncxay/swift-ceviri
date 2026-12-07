@@ -74,7 +74,7 @@ public class MainActivity extends Activity {
         titleCol.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("Anlık Sohbet, Ekran & Ses Çevirmeni • v1.4");
+        sub.setText("Anlık Sohbet, Ekran & Ses Çevirmeni • v1.6");
         sub.setTextColor(Color.parseColor("#94A3B8"));
         sub.setTextSize(12.5f);
         titleCol.addView(sub);

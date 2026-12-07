@@ -97,9 +97,9 @@ public class ChatAccessibilityService extends AccessibilityService {
         if (node == null) return;
         Rect r = new Rect();
         node.getBoundsInScreen(r);
-        if (r.top > 280 && r.bottom < 1950 && !node.isEditable() && node.getText() != null) {
-            String s = node.getText().toString().trim();
-            if (s.length() > 1 && !s.matches("^\\d{1,2}:\\d{2}$")) {
+        if (r.top > 240 && r.bottom < 2050 && !node.isEditable()) {
+            String s = extractNodeLabel(node);
+            if (s != null && s.length() > 1 && !s.matches("^\\d{1,2}:\\d{2}$")) {
                 out.add(new TextNodeHit(s, r));
             }
         }
@@ -108,12 +108,15 @@ public class ChatAccessibilityService extends AccessibilityService {
         }
     }
 
+    // TikTok, Instagram yorumları, web siteleri ve uygulama menülerindeki her tür yazıyı yakalar
     public TextNodeHit findHitAt(int x, int y) {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return null;
         List<TextNodeHit> matches = new ArrayList<>();
         collectHitsAtPoint(root, x, y, matches);
-        return matches.isEmpty() ? null : matches.get(matches.size() - 1);
+        if (matches.isEmpty()) return null;
+        // En içteki (en spesifik) düğümü seç
+        return matches.get(matches.size() - 1);
     }
 
     private void collectHitsAtPoint(AccessibilityNodeInfo node, int x, int y, List<TextNodeHit> out) {
@@ -121,13 +124,24 @@ public class ChatAccessibilityService extends AccessibilityService {
         Rect rect = new Rect();
         node.getBoundsInScreen(rect);
         if (rect.contains(x, y)) {
-            if (node.getText() != null && !node.getText().toString().trim().isEmpty()) {
-                out.add(new TextNodeHit(node.getText().toString().trim(), rect));
+            String label = extractNodeLabel(node);
+            if (label != null && !label.isEmpty()) {
+                out.add(new TextNodeHit(label, rect));
             }
             for (int i = 0; i < node.getChildCount(); i++) {
                 collectHitsAtPoint(node.getChild(i), x, y, out);
             }
         }
+    }
+
+    private String extractNodeLabel(AccessibilityNodeInfo node) {
+        if (node.getText() != null && !node.getText().toString().trim().isEmpty()) {
+            return node.getText().toString().trim();
+        }
+        if (node.getContentDescription() != null && !node.getContentDescription().toString().trim().isEmpty()) {
+            return node.getContentDescription().toString().trim();
+        }
+        return null;
     }
 
     public boolean replaceInputBoxText(int x, int y, String newText) {
