@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
         scroll.addView(root);
 
         TextView title = new TextView(this);
-        title.setText("SWIFT ÇEVİRİ v1.2");
+        title.setText("SWIFT ÇEVİRİ v1.3 FINAL");
         title.setTextColor(Color.parseColor("#58A6FF"));
         title.setTextSize(24f);
         root.addView(title);
